@@ -12,6 +12,7 @@ const emailConfigured = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM);
 export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
+  trustedOrigins: ["https://elementa-phi.vercel.app"],
   database: prismaAdapter(db, { provider: "postgresql" }),
   emailAndPassword: {
     enabled: true,
