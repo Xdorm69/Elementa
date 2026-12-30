@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f5f7f4;
+  --foreground: #14231f;
+  --card: #ffffff;
+  --muted: #e9eeea;
+  --muted-foreground: #4f615b;
+  --border: #d3ddd6;
+  --primary: #0e4a45;
+  --primary-foreground: #f2faf6;
+  --accent: #f2b134; /* burner flame */
+  --accent-foreground: #231a02;
+  --destructive: #b3261e;
+  --success: #1c6b3c;
+  --ring: #1b7f73;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-ring: var(--ring);
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-display: "Source Serif 4 Variable", Georgia, serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}

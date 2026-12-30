@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  STUDENT
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum VideoStatus {
+  UPLOADING
+  PROCESSING
+  READY
+  ERROR
+}
+
+enum MaterialType {
+  NOTES
+  TEST_PAPER
+  ASSIGNMENT
+  ANSWER_KEY
+  OTHER
+}
+
+enum QuestionType {
+  MCQ_SINGLE
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+}
+
+// ---------- Sign-in (field names are fixed by Better Auth) ----------
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  role          Role      @default(STUDENT)
+  isAdult       Boolean   @default(false) // confirmed 18+ at registration
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions    Session[]
+  accounts    Account[]
+  enrollments Enrollment[]
+  payments    Payment[]
+  progress    LessonProgress[]
+  attempts    TestAttempt[]
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+// ---------- Course content ----------
+
+model Course {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  title       String
+  summary     String
+  description String
+  pricePaise  Int
+  status      PublishStatus @default(DRAFT)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  modules     CourseModule[]
+  batches     Batch[]
+  enrollments Enrollment[]
+}
+
+model Batch {
+  id       String   @id @default(cuid())
+  courseId String
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  name     String
+  startsAt DateTime @default(now())
+  isOpen   Boolean  @default(true)
+
+  enrollments Enrollment[]
+  payments    Payment[]
+
+  @@unique([courseId, name])
+  @@unique([id, courseId])
+}
+
+model CourseModule {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  dayNumber Int
+  title     String
+  lessons   Lesson[]
+
+  @@unique([courseId, dayNumber])
+}
+
+model Lesson {
+  id          String        @id @default(cuid())
+  moduleId    String
+  module      CourseModule  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  position    Int
+  title       String
+  description String?
+  status      PublishStatus @default(DRAFT)
+  availableAt DateTime? // optional scheduled release
+  isPreview   Boolean       @default(false)
+
+  video     Video?
+  materials Material[]
+  test      Test?
+  progress  LessonProgress[]
+
+  @@unique([moduleId, position])
+}
+
+model Video {
+  id          String      @id @default(cuid())
+  lessonId    String      @unique
+  lesson      Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  streamUid   String      @unique
+  durationSec Int?
+  status      VideoStatus @default(UPLOADING)
+}
+
+model Material {
+  id        String       @id @default(cuid())
+  lessonId  String
+  lesson    Lesson       @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  type      MaterialType
+  objectKey String       @unique
+  fileName  String
+  mimeType  String
+  sizeBytes Int
+  createdAt DateTime     @default(now())
+
+  @@index([lessonId])
+}
+
+// ---------- Access and money ----------
+
+// One payment buys lifetime access, so there is no expiry date.
+model Enrollment {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  courseId  String
+  course    Course           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  batchId   String
+  // The pair keeps courseId in step with the batch's own course.
+  batch     Batch            @relation(fields: [batchId, courseId], references: [id, courseId], onDelete: Restrict)
+  status    EnrollmentStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  payments  Payment[]
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  batchId           String
+  batch             Batch         @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  enrollmentId      String?
+  enrollment        Enrollment?   @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  amountPaise       Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?       @unique
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([status, createdAt])
+}
+
+model WebhookEvent {
+  id         String   @id
+  provider   String
+  receivedAt DateTime @default(now())
+}
+
+model LessonProgress {
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId        String
+  lesson          Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lastPositionSec Int       @default(0)
+  watchedSec      Int       @default(0)
+  completedAt     DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  @@id([userId, lessonId])
+}
+
+// ---------- Assessments ----------
+
+model Test {
+  id              String        @id @default(cuid())
+  lessonId        String        @unique
+  lesson          Lesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title           String
+  durationMinutes Int?
+  maxAttempts     Int           @default(1)
+  status          PublishStatus @default(DRAFT)
+  questions       Question[]
+  attempts        TestAttempt[]
+}
+
+model Question {
+  id          String       @id @default(cuid())
+  testId      String
+  test        Test         @relation(fields: [testId], references: [id], onDelete: Cascade)
+  type        QuestionType @default(MCQ_SINGLE)
+  position    Int
+  prompt      String
+  imageKey    String?
+  marks       Int          @default(1)
+  explanation String?
+  options     QuestionOption[]
+  answers     TestAnswer[]
+
+  @@unique([testId, position])
+}
+
+model QuestionOption {
+  id         String       @id @default(cuid())
+  questionId String
+  question   Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  position   Int
+  text       String
+  isCorrect  Boolean      @default(false)
+  answers    TestAnswer[]
+
+  @@unique([questionId, position])
+}
+
+model TestAttempt {
+  id          String        @id @default(cuid())
+  testId      String
+  test        Test          @relation(fields: [testId], references: [id], onDelete: Restrict)
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attemptNo   Int
+  status      AttemptStatus @default(IN_PROGRESS)
+  score       Int?
+  maxScore    Int?
+  startedAt   DateTime      @default(now())
+  submittedAt DateTime?
+  answers     TestAnswer[]
+
+  @@unique([testId, userId, attemptNo])
+  @@index([userId])
+}
+
+model TestAnswer {
+  id               String          @id @default(cuid())
+  attemptId        String
+  attempt          TestAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId       String
+  question         Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  selectedOptionId String?
+  selectedOption   QuestionOption? @relation(fields: [selectedOptionId], references: [id], onDelete: Restrict)
+  isCorrect        Boolean?
+  marksAwarded     Int?
+
+  @@unique([attemptId, questionId])
+}
